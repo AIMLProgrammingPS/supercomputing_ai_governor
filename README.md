@@ -18,7 +18,7 @@ The ecosystem balances continuous simulation fidelity against host infrastructur
 
 2. **Continuous Severity-Dependent Optimization Engine (`src/engine/resource_governor.py`)** Calculates a relative telemetric threshold overrun distance, or severity factor ($S_k \in [0, 1]$), the moment safety caps are breached. This factor dynamically modulates internal polyhedral bounds ($l_1(S_k), u_1(S_k)$) inside a 4-variable robust linear programming counterpart matrix resolved via the HiGHS dual-simplex solver engine.
 
-3. **Telemetry & Visualization Matrix (`src/utils/visualizer.py`)** Compiles empirical across-run distribution metrics across sequential execution horizons into structured CSV traces, comparative validation charts, and cross-run statistical error bands.
+3. **Telemetry & Visualization Matrix (`src/utils/visualizer.py`)** Compiles telemetry into structured CSV traces and comparative validation charts, including CPU/task pressure, LP mitigation response, and governed workload-resolution scaling.
 
 ---
 
@@ -43,7 +43,10 @@ Cross-run metrics compiled across 30 independent stochastic simulation trajector
 Install the required Python packages:
 
 ```bash
-pip install numpy scipy pandas matplotlib---
+python3 -m pip install scipy psutil matplotlib
+```
+
+The benchmark has standard-library fallbacks for the LP solver and CPU sampler, but `scipy`, `psutil`, and `matplotlib` are recommended for the full HiGHS/telemetry/plotting workflow.
 
 # Project Directory Creation
 
@@ -56,6 +59,20 @@ mkdir -p logs
 ---
 
 # Workflow Execution
+
+## Run Everything In One Command
+
+Runs the full pipeline: parametric Γ sweeps, 100-cycle governed hardware simulation, visualization generation, summary metrics, and regression tests.
+
+```bash
+PYTHONPATH=. python3 -m src.run_pipeline
+```
+
+To intentionally exercise mitigation behavior for the hardware telemetry chart, run:
+
+```bash
+PYTHONPATH=. python3 -m src.run_pipeline --stress-demo
+```
 
 ## 1. Verification Execution (Micro-Horizon)
 
@@ -102,12 +119,7 @@ export PYTHONPATH=. && python3 -m unittest discover -s tests
 Creates the required directories, regenerates telemetry, produces plots, and prints the empirical efficiency metrics.
 
 ```bash
-mkdir -p logs plots && \
-export PYTHONPATH=. && \
-python3 src/engine/scale_test.py && \
-python3 src/engine/simulation.py && \
-python3 src/utils/visualizer.py && \
-python3 -c "import pandas as pd; print(*(f'Gamma {g}: {pd.read_csv(f\"logs/scale_telemetry_gamma_{g:.2f}.csv\")[\"EfficiencySaved\"].mean()*100:.2f}%' for g in [0.00,0.25,0.50]), sep='\n')"
+PYTHONPATH=. python3 -m src.run_pipeline
 ```
 
 Expected output:
