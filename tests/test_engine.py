@@ -26,9 +26,10 @@ class TestResourceGovernor(unittest.TestCase):
         self.governor.determine_execution_policy(current_cpu_load=95.0, total_pending_tasks=7500)
         policy = self.governor.determine_execution_policy(current_cpu_load=98.0, total_pending_tasks=8000)
         
-        self.assertEqual(policy["execution_mode"], "APPROXIMATED_DISCRETE_MILP")
+        self.assertEqual(policy["execution_mode"], "APPROXIMATED_ROBUST_LP")
         self.assertLess(policy["approximation_scale"], 1.0)
         self.assertGreaterEqual(policy["allocated_cores"], 1)
+        self.assertGreater(policy["severity_factor"], 0.0)
 
 if __name__ == "__main__":
     unittest.main()
