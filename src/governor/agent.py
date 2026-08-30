@@ -69,6 +69,6 @@ class GovernorAgent:
             self.smoothed_task = (self.alpha_task * float(raw_pending_tasks)) + ((1.0 - self.alpha_task) * self.smoothed_task)
 
         if self.smoothed_cpu > self.cpu_threshold or self.smoothed_task > self.task_threshold:
-            return "APPROXIMATED_DISCRETE_MILP", self.smoothed_cpu, self.smoothed_task
+            return "APPROXIMATED_ROBUST_LP", self.smoothed_cpu, self.smoothed_task
             
         return "HIGH_FIDELITY_CONTINUOUS", self.smoothed_cpu, self.smoothed_task
