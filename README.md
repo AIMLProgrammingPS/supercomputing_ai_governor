@@ -2,15 +2,13 @@
 
 An ultra-lightweight, native software middleware layer designed to dynamically govern compute scaling metrics for high-fidelity digital ecosystem modeling and Operations Research (OR) workloads on resource-constrained client endpoints.
 
-## Target Submission Matrix
+## Target Submission
 
 - **Journal:** *The Journal of Supercomputing* (Springer Nature)
 - **Special Issue:** Simulation-Powered Innovation: Driving the Future of Digital Ecosystems
 - **Track:** Advanced Paradigms and Software Architectures for Distributed and Real-Time Simulations
 
----
-
-# Core System Architecture
+## Core System Architecture
 
 The ecosystem balances continuous simulation fidelity against host infrastructure constraints through three integrated modules:
 
@@ -20,35 +18,37 @@ The ecosystem balances continuous simulation fidelity against host infrastructur
 
 3. **Telemetry & Visualization Matrix (`src/utils/visualizer.py`)** Compiles telemetry into structured CSV traces and comparative validation charts, including CPU/task pressure, LP mitigation response, and governed workload-resolution scaling.
 
----
+## Technical Performance Profile
 
-# Technical Performance Profile (N = 30 Independent Multi-Seed Trajectories)
+To isolate the optimization efficacy of the policy from frequency activation anomalies, the framework is validated under a strict **matched-signal ablation profile**. Both the robust governor and a conventional fixed-cap static baseline are subjected to identical EMA-filtered telemetry feeds.
 
-To isolate the optimization efficacy of our policy from frequency activation anomalies, the framework is validated under a strict **matched-signal ablation profile**. Both the robust governor and a conventional fixed-cap static baseline are subjected to identical EMA-filtered telemetry feeds. 
+Cross-run metrics are compiled across 30 independent stochastic simulation trajectories, using seeds 100-129 and 100 cycles per seed.
 
-Cross-run metrics compiled across 30 independent stochastic simulation trajectories (Seeds 100–129) yield the following highly significant empirical profiles:
+| Gamma | Static Savings | Robust LP Savings | 95% CI |
+| ---: | ---: | ---: | --- |
+| 0.00 | 4.35% | 10.03% | [8.65%, 11.42%] |
+| 0.25 | 4.35% | 10.54% | [9.09%, 11.99%] |
+| 0.50 | 4.35% | 10.14% | [8.75%, 11.54%] |
 
-| Uncertainty Budget ($\Gamma$) | Static Baseline Mean Savings | Robust LP Governor Mean Savings | True Cross-Run 95% Confidence Range |
-|:-----------------------------:|:----------------------------:|:-------------------------------:|:-----------------------------------:|
-| **$\Gamma = 0.00$ (Nominal)** | 4.35%                        | **10.03%** | $[8.65\% \text{ -- } 11.42\%]$       |
-| **$\Gamma = 0.25$ (Moderate)** | 4.35%                        | **10.54%** | $[9.09\% \text{ -- } 11.99\%]$       |
-| **$\Gamma = 0.50$ (Severe)** | 4.35%                        | **10.14%** | $[8.75\% \text{ -- } 11.54\%]$       |
+These values are policy-derived governed-load savings from the matched-signal benchmark. The separate hardware telemetry path uses `psutil` to verify local runtime behavior, and the optional stress demo exercises visible mitigation cycles.
 
-*Note: Tight variance bands across all parametric sweeps statistically confirm that the governor's architectural $2.4\times$ improvement over the baseline is structurally repeatable and completely isolated from localized sampling noise.*
+## Installation
 
----
+Recommended on macOS with Anaconda:
 
-# Installation
+```bash
+/opt/anaconda3/bin/python -m pip install scipy psutil matplotlib
+```
 
-Install the required Python packages:
+Generic Python environment:
 
 ```bash
 python3 -m pip install scipy psutil matplotlib
 ```
 
-The benchmark has standard-library fallbacks for the LP solver and CPU sampler, but `scipy`, `psutil`, and `matplotlib` are recommended for the full HiGHS/telemetry/plotting workflow.
+The benchmark has standard-library fallbacks for the LP solver and CPU sampler, but `scipy`, `psutil`, and `matplotlib` are recommended for the full HiGHS, telemetry, and plotting workflow.
 
-# Project Directory Creation
+## Project Directory
 
 Before running any simulations, create the required output directories:
 
@@ -56,11 +56,9 @@ Before running any simulations, create the required output directories:
 mkdir -p logs
 ```
 
----
+## Workflow Execution
 
-# Workflow Execution
-
-## Run Everything In One Command
+### Run Everything
 
 Runs the full pipeline: parametric Γ sweeps, 100-cycle governed hardware simulation, visualization generation, summary metrics, and regression tests.
 
@@ -68,13 +66,31 @@ Runs the full pipeline: parametric Γ sweeps, 100-cycle governed hardware simula
 PYTHONPATH=. python3 -m src.run_pipeline
 ```
 
-To intentionally exercise mitigation behavior for the hardware telemetry chart, run:
+With Anaconda on macOS:
+
+```bash
+PYTHONPATH=. /opt/anaconda3/bin/python -m src.run_pipeline
+```
+
+### Stress Demo
+
+To intentionally exercise mitigation behavior for the hardware telemetry chart:
 
 ```bash
 PYTHONPATH=. python3 -m src.run_pipeline --stress-demo
 ```
 
-## 1. Verification Execution (Micro-Horizon)
+With Anaconda on macOS:
+
+```bash
+PYTHONPATH=. /opt/anaconda3/bin/python -m src.run_pipeline --stress-demo
+```
+
+The normal run writes `logs/telemetry.csv` and `logs/performance_chart.png`. The stress demo writes `logs/stress_telemetry.csv` and `logs/stress_performance_chart.png`.
+
+### Individual Commands
+
+#### 1. Hardware Verification
 
 Runs a short simulation to verify logging and configuration.
 
@@ -82,9 +98,7 @@ Runs a short simulation to verify logging and configuration.
 export PYTHONPATH=. && python3 src/engine/simulation.py
 ```
 
----
-
-## 2. High-Density Parametric Sweeps
+#### 2. High-Density Parametric Sweeps
 
 Runs simulations across all Γ levels and generates telemetry CSV files.
 
@@ -92,9 +106,7 @@ Runs simulations across all Γ levels and generates telemetry CSV files.
 export PYTHONPATH=. && python3 src/engine/scale_test.py
 ```
 
----
-
-## 3. Analytics Visualization
+#### 3. Analytics Visualization
 
 Generates plots from the telemetry stored in the `logs/` directory.
 
@@ -102,9 +114,7 @@ Generates plots from the telemetry stored in the `logs/` directory.
 export PYTHONPATH=. && python3 src/utils/visualizer.py
 ```
 
----
-
-## 4. Regression Testing
+#### 4. Regression Testing
 
 Runs the complete unit test suite.
 
@@ -112,15 +122,7 @@ Runs the complete unit test suite.
 export PYTHONPATH=. && python3 -m unittest discover -s tests
 ```
 
----
-
-## 5. Complete Pipeline Execution
-
-Creates the required directories, regenerates telemetry, produces plots, and prints the empirical efficiency metrics.
-
-```bash
-PYTHONPATH=. python3 -m src.run_pipeline
-```
+## Expected Summary
 
 Expected output:
 
