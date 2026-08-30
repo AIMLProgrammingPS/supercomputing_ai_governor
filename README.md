@@ -24,11 +24,9 @@ To isolate the optimization efficacy of the policy from frequency activation ano
 
 Cross-run metrics are compiled across 30 independent stochastic simulation trajectories, using seeds 100-129 and 100 cycles per seed.
 
-| Gamma | Static Savings | Robust LP Savings | 95% CI |
-| ---: | ---: | ---: | --- |
-| 0.00 | 4.35% | 10.03% | [8.65%, 11.42%] |
-| 0.25 | 4.35% | 10.54% | [9.09%, 11.99%] |
-| 0.50 | 4.35% | 10.14% | [8.75%, 11.54%] |
+- Gamma 0.00: static baseline 4.35%; robust LP governor 10.03%; 95% CI [8.65%, 11.42%].
+- Gamma 0.25: static baseline 4.35%; robust LP governor 10.54%; 95% CI [9.09%, 11.99%].
+- Gamma 0.50: static baseline 4.35%; robust LP governor 10.14%; 95% CI [8.75%, 11.54%].
 
 These values are policy-derived governed-load savings from the matched-signal benchmark. The separate hardware telemetry path uses `psutil` to verify local runtime behavior, and the optional stress demo exercises visible mitigation cycles.
 
