@@ -6,12 +6,18 @@ Description: High-density verification suite executing true multi-seed comparati
 """
 
 import csv
+import math
 import os
 import random
-import numpy as np
-import scipy.stats as st
 from src.engine.resource_governor import SimulationWorkloadGovernor
 from src.utils.logger import log_event
+
+T_CRITICAL_95_DF_29 = 2.045229642132703
+
+def calculate_policy_savings(policy: dict) -> float:
+    if policy["execution_mode"] == "APPROXIMATED_ROBUST_LP":
+        return (1.0 - policy["approximation_scale"]) * policy["optimized_efficiency"]
+    return 0.0
 
 def run_multi_seed_evaluation(total_seeds: int = 30, execution_cycles: int = 100, gamma: float = 0.00):
     log_event("info", f"Starting multi-seed evaluation ({total_seeds} runs) for Gamma = {gamma:.2f} against matched baselines...")
@@ -25,7 +31,10 @@ def run_multi_seed_evaluation(total_seeds: int = 30, execution_cycles: int = 100
     
     with open(csv_path, mode="w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["Seed", "Cycle", "RawCPU", "Tasks", "GovMode", "GovSaved", "StaticSaved"])
+        writer.writerow([
+            "Seed", "Cycle", "RawCPU", "Tasks", "GovMode", "CoreFraction",
+            "Scale", "Severity", "PolicyLatencyMs", "EfficiencySaved", "StaticSaved"
+        ])
         
         for run_seed in range(100, 100 + total_seeds):
             random.seed(run_seed)
@@ -39,21 +48,15 @@ def run_multi_seed_evaluation(total_seeds: int = 30, execution_cycles: int = 100
                 raw_cpu = random.uniform(45.0, 98.0)
                 pending_tasks = random.randint(500, 8000)
                 
-                # 1. Evaluate Robust LP Governor Policy (This handles internal EMA smoothing)
                 gov_policy = governor.determine_execution_policy(raw_cpu, pending_tasks)
                 
-                # Extract the smoothed metrics calculated inside the governor agent
                 smooth_cpu = gov_policy["smoothed_cpu"]
                 smooth_task = gov_policy["smoothed_task"]
                 
-                if gov_policy["execution_mode"] == "APPROXIMATED_DISCRETE_MILP":
-                    gov_saved = (1.0 - gov_policy["approximation_scale"]) * gov_policy["optimized_efficiency"]
-                else:
-                    gov_saved = 0.0
+                gov_saved = calculate_policy_savings(gov_policy)
                 
-                # 2. MATCHED-SIGNAL BASELINE: Evaluates the EXACT same smoothed values to eliminate frequency bias
                 if smooth_cpu > governor.agent.cpu_threshold or smooth_task > governor.agent.task_threshold:
-                    static_saved = 0.50 * 0.40  # Static reduction ratio * expected performance loss
+                    static_saved = 0.50 * 0.40
                 else:
                     static_saved = 0.0
                     
@@ -62,7 +65,9 @@ def run_multi_seed_evaluation(total_seeds: int = 30, execution_cycles: int = 100
                 
                 writer.writerow([
                     run_seed, cycle, round(raw_cpu, 2), pending_tasks,
-                    gov_policy["execution_mode"], round(gov_saved, 4), round(static_saved, 4)
+                    gov_policy["execution_mode"], gov_policy["core_fraction"],
+                    gov_policy["approximation_scale"], gov_policy["severity_factor"],
+                    gov_policy["policy_latency_ms"], round(gov_saved, 4), round(static_saved, 4)
                 ])
             
             governor_savings_across_seeds.append((gov_saved_run_accumulator / execution_cycles) * 100)
@@ -71,11 +76,14 @@ def run_multi_seed_evaluation(total_seeds: int = 30, execution_cycles: int = 100
     # Statistical Evaluation Engine: Compute 95% CI correctly across unique run distributions
     def calculate_cross_run_confidence(data):
         n = len(data)
-        mean = np.mean(data)
-        sem = st.sem(data)
+        mean = sum(data) / n
+        if n < 2:
+            return mean, mean, mean
+        variance = sum((value - mean) ** 2 for value in data) / (n - 1)
+        sem = math.sqrt(variance) / math.sqrt(n)
         if sem == 0:
             return mean, 0.0, 0.0
-        interval = sem * st.t.ppf((1 + 0.95) / 2., n - 1)
+        interval = sem * T_CRITICAL_95_DF_29
         return mean, mean - interval, mean + interval
 
     gov_mean, gov_low, gov_high = calculate_cross_run_confidence(governor_savings_across_seeds)
