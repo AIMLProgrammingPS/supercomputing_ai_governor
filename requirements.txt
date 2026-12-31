@@ -1,0 +1,4 @@
+# Alpha.1 controller dependencies; exact experimental environment will be locked
+# when platform-specific validation is conducted.
+numpy>=1.26,<3
+scipy>=1.11,<2

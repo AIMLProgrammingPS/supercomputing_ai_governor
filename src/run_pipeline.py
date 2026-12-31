@@ -1,82 +1,61 @@
-"""
-One-command execution pipeline for the full Supercomputing AI Governor workflow.
-"""
-
+"""Alpha.1 validation entry point. No benchmark results are generated."""
 from __future__ import annotations
 
-import csv
 import argparse
-import os
+from dataclasses import asdict
+import json
+from pathlib import Path
 import unittest
 
-from src.engine.scale_test import run_multi_seed_evaluation
-from src.engine.simulation import run_resource_constrained_simulation
-from src.utils.logger import log_event
-from src.utils.visualizer import generate_performance_plots
+from src.engine.resource_governor import ResourceGovernor
+from src.engine.robust_lp import Fidelity, Workload
+from src.governor.agent import ControllerConfig
 
 
-GAMMA_SWEEP = [0.00, 0.25, 0.50]
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def summarize_scale_metrics() -> list[tuple[float, float]]:
-    summary = []
-    for gamma in GAMMA_SWEEP:
-        csv_path = os.path.join("logs", f"scale_telemetry_gamma_{gamma:.2f}.csv")
-        with open(csv_path, newline="") as f:
-            rows = list(csv.DictReader(f))
-        mean_saved = sum(float(row["EfficiencySaved"]) for row in rows) / len(rows) * 100.0
-        summary.append((gamma, mean_saved))
-    return summary
-
-
-def run_tests() -> bool:
-    suite = unittest.defaultTestLoader.discover("tests")
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    return result.wasSuccessful()
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the complete Supercomputing AI Governor pipeline.")
-    parser.add_argument(
-        "--stress-demo",
-        action="store_true",
-        help="Amplify local queue pressure during the hardware telemetry run so mitigation behavior is visible.",
+def controller_example(gamma: float) -> dict:
+    """Illustrative coefficients only, never hardware measurements."""
+    workloads = (
+        Workload("monte_carlo", 4, 1.1, (
+            Fidelity("full", 1.0, {"cpu": 2, "transfer": 1}, {"cpu": 0.4, "transfer": 0.1}),
+            Fidelity("reduced", 0.7, {"cpu": 1, "transfer": 0.6}, {"cpu": 0.2, "transfer": 0.1}),
+        )),
+        Workload("pagerank", 4, 1.0, (
+            Fidelity("full", 1.0, {"cpu": 1, "transfer": 2}, {"cpu": 0.1, "transfer": 0.4}),
+            Fidelity("reduced", 0.7, {"cpu": 0.6, "transfer": 1}, {"cpu": 0.1, "transfer": 0.2}),
+        )),
     )
-    return parser.parse_args()
+    # Units in this synthetic example: core-seconds and GB transferred per epoch.
+    config = ControllerConfig(cpu_threshold=85, cpu_release=75,
+                              queue_threshold=5, queue_release=4)
+    decision = ResourceGovernor(gamma, config).decide(
+        90, workloads, {"cpu": 6, "transfer": 6}, whole_jobs=False
+    )
+    data = asdict(decision)
+    for field in ("continuous", "planned"):
+        data["allocation"][field] = [
+            {"workload": w, "fidelity": f, "jobs": value}
+            for (w, f), value in data["allocation"][field].items()
+        ]
+    return {"label": "Illustrative controller example, NOT empirical results",
+            "gamma": gamma, **data}
 
 
 def main() -> int:
-    args = parse_args()
-    os.makedirs("logs", exist_ok=True)
-    log_event("info", "Starting complete governor pipeline...")
-
-    for gamma in GAMMA_SWEEP:
-        run_multi_seed_evaluation(total_seeds=30, execution_cycles=100, gamma=gamma)
-
-    telemetry_path = os.path.join("logs", "stress_telemetry.csv" if args.stress_demo else "telemetry.csv")
-    chart_path = os.path.join("logs", "stress_performance_chart.png" if args.stress_demo else "performance_chart.png")
-    run_resource_constrained_simulation(stress_demo=args.stress_demo, output_csv=telemetry_path)
-    chart_created = generate_performance_plots(csv_path=telemetry_path, output_png=chart_path)
-
-    print("\n" + "=" * 65)
-    print("   COMPLETE PIPELINE SUMMARY")
-    print("=" * 65)
-    for gamma, mean_saved in summarize_scale_metrics():
-        print(f"Gamma {gamma:.2f}: {mean_saved:.2f}% mean robust LP savings")
-    print(f"Telemetry CSV: {telemetry_path}")
-    print(f"Stress demo  : {'enabled' if args.stress_demo else 'disabled'}")
-    print("Scale CSVs   : logs/scale_telemetry_gamma_*.csv")
-    if chart_created:
-        print(f"Chart        : {chart_path}")
-    else:
-        print(f"Chart        : skipped; install matplotlib to generate {chart_path}")
-    print("=" * 65 + "\n")
-
-    if not run_tests():
-        log_event("error", "Pipeline completed, but regression tests failed.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--example", action="store_true",
+                        help="also print one synthetic optimization example")
+    parser.add_argument("--gamma", type=float, default=0.25)
+    args = parser.parse_args()
+    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.wasSuccessful():
         return 1
-
-    log_event("info", "Complete governor pipeline finished successfully.")
+    if args.example:
+        print(json.dumps(controller_example(args.gamma), indent=2, allow_nan=False))
+    print("Alpha.1 controller validation passed. No empirical benchmark was executed.")
     return 0
 
 

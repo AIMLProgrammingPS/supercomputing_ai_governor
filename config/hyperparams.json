@@ -1,14 +1,16 @@
 {
   "hardware_thresholds": {
     "max_cpu_utilization_percent": 85.0,
-    "max_pending_tasks_threshold": 5000
+    "max_pending_tasks_threshold": 5000,
+    "cpu_release_percent": 75.0,
+    "queue_release_threshold": 4000
   },
   "ema_parameters": {
     "alpha_cpu": 0.30,
     "alpha_task": 0.25
   },
-  "optimization_weights": {
-    "continuous_scale": 1.0,
-    "discrete_approximation_scale": 0.1
+  "controller": {
+    "max_cpu_budget_derating": 0.25,
+    "queue_priority_gain": 1.0
   }
 }

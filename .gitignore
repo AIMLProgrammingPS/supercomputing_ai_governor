@@ -9,3 +9,4 @@ data/*.npy
 .env
 .vscode/
 .DS_Store
+.venv-alpha1/

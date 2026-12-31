@@ -48,13 +48,13 @@ def generate_performance_plots(csv_path: str = "logs/telemetry.csv", output_png:
 
     color = '#d62728'
     ax1.set_ylabel('CPU Utilization (%)', color=color, fontweight='bold')
-    ax1.plot(cycles, cpu_loads, color=color, marker='o', linewidth=2, label="Measured CPU Load")
+    ax1.plot(cycles, cpu_loads, color=color, marker='o', linewidth=2, label="Archived CPU sample")
     ax1.tick_params(axis='y', labelcolor=color)
     ax1.grid(True, linestyle='--', alpha=0.5)
 
     ax2 = ax1.twinx()  
     color = '#1f77b4'
-    ax2.set_ylabel('Pending Scheduler Queue Tasks', color=color, fontweight='bold')
+    ax2.set_ylabel('Legacy synthetic queue proxy', color=color, fontweight='bold')
     ax2.bar(cycles, tasks, color=color, alpha=0.25, width=0.4, label="Queue Load Balance")
     ax2.tick_params(axis='y', labelcolor=color)
     ax1.set_title('Telemetry Signal Conditioning', fontsize=11, fontweight='bold')
@@ -66,8 +66,8 @@ def generate_performance_plots(csv_path: str = "logs/telemetry.csv", output_png:
         ax3.grid(True, linestyle='--', alpha=0.5)
 
         ax3b = ax3.twinx()
-        ax3b.set_ylabel('Saved Load (%)', color='#9467bd', fontweight='bold')
-        ax3b.plot(cycles, efficiency_saved, color='#9467bd', linewidth=2, label="Efficiency Saved")
+        ax3b.set_ylabel('Legacy policy score (%)', color='#9467bd', fontweight='bold')
+        ax3b.plot(cycles, efficiency_saved, color='#9467bd', linewidth=2, label="Policy score")
         ax3b.tick_params(axis='y', labelcolor='#9467bd')
         ax3.set_title('Robust LP Mitigation Response', fontsize=11, fontweight='bold')
 
@@ -85,7 +85,7 @@ def generate_performance_plots(csv_path: str = "logs/telemetry.csv", output_png:
     else:
         ax1.set_xlabel('Simulation Execution Cycle', fontweight='bold')
 
-    fig.suptitle('Ecosystem Governance Metrics (Simulation-Powered Innovation)', fontsize=12, fontweight='bold')
+    fig.suptitle('ARCHIVED v1.1.17 diagnostics — not empirical savings', fontsize=12, fontweight='bold')
     fig.tight_layout()
     
     os.makedirs(os.path.dirname(output_png) or '.', exist_ok=True)
