@@ -9,6 +9,7 @@ import unittest
 
 from src.engine.resource_governor import ResourceGovernor
 from src.engine.robust_lp import Fidelity, Workload
+from src.engine.closed_loop import run_closed_loop
 from src.governor.agent import ControllerConfig
 
 
@@ -48,11 +49,17 @@ def main() -> int:
     parser.add_argument("--example", action="store_true",
                         help="also print one synthetic optimization example")
     parser.add_argument("--gamma", type=float, default=0.25)
+    parser.add_argument("--closed-loop", action="store_true",
+                        help="run the synthetic alpha.2 queue experiment")
     args = parser.parse_args()
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if not result.wasSuccessful():
         return 1
+    if args.closed_loop:
+        summary = run_closed_loop()
+        print(json.dumps(summary["policies"], indent=2))
+        print("Synthetic simulation only; no hardware measurements.")
     if args.example:
         print(json.dumps(controller_example(args.gamma), indent=2, allow_nan=False))
     print("Alpha.1 controller validation passed. No empirical benchmark was executed.")

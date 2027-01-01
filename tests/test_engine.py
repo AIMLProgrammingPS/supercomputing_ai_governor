@@ -239,3 +239,63 @@ class TestController(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestClosedLoopAlpha2(unittest.TestCase):
+    def test_shared_arrival_and_policy_specific_queues(self):
+        from src.engine.closed_loop import BenchmarkConfig, run_closed_loop
+        with tempfile.TemporaryDirectory() as d:
+            config = BenchmarkConfig(epochs=60, warmup_epochs=10, seeds=(7, 8),
+                                     arrival_rates=(2.0, 1.0))
+            result = run_closed_loop(config, d)
+            with open(Path(d)/"closed_loop_trace.csv", newline="") as f:
+                import csv
+                rows = list(csv.DictReader(f))
+            for seed in config.seeds:
+                by_policy = {p: [r for r in rows if int(r["seed"]) == seed and r["policy"] == p]
+                             for p in ("unmanaged", "static_50", "adaptive_lp")}
+                for epoch in range(config.epochs):
+                    incoming = {tuple((x["arrival_a"], x["arrival_b"]))
+                                for x in (by_policy[p][epoch] for p in by_policy)}
+                    self.assertEqual(len(incoming), 1)
+                final_queues = {tuple((by_policy[p][-1]["next_queue_a"],
+                                       by_policy[p][-1]["next_queue_b"])) for p in by_policy}
+                self.assertGreater(len(final_queues), 1)
+            self.assertFalse(result["empirical_hardware_measurements"])
+
+    def test_conservation_and_resource_bounds(self):
+        from src.engine.closed_loop import BenchmarkConfig, run_closed_loop
+        with tempfile.TemporaryDirectory() as d:
+            c = BenchmarkConfig(epochs=80, warmup_epochs=10, seeds=(9,))
+            run_closed_loop(c, d)
+            import csv
+            with open(Path(d)/"closed_loop_trace.csv", newline="") as f:
+                rows = list(csv.DictReader(f))
+            for r in rows:
+                before = float(r["queue_a"]) + float(r["arrival_a"])
+                after = float(r["next_queue_a"])
+                served = float(r["served_a"])
+                self.assertAlmostEqual(before, after + served, places=7)
+                if r["policy"] != "unmanaged":
+                    self.assertLessEqual(float(r["cpu_use"]), c.cpu_capacity + 1e-7)
+                    self.assertLessEqual(float(r["transfer_use"]), c.transfer_capacity + 1e-7)
+
+    def test_reproducible_and_validation(self):
+        from src.engine.closed_loop import BenchmarkConfig, run_closed_loop
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            c = BenchmarkConfig(epochs=20, warmup_epochs=5, seeds=(42,))
+            x, y = run_closed_loop(c, a), run_closed_loop(c, b)
+            self.assertEqual(x["policies"], y["policies"])
+            with self.assertRaises(ValueError):
+                run_closed_loop(BenchmarkConfig(epochs=5, warmup_epochs=5), a)
+
+
+    def test_warmup_backlog_included_in_conservation(self):
+        from src.engine.closed_loop import BenchmarkConfig, run_closed_loop
+        with tempfile.TemporaryDirectory() as d:
+            c = BenchmarkConfig(epochs=100, warmup_epochs=50, seeds=(101, 102))
+            result = run_closed_loop(c, d)
+            for policy, summaries in result["per_seed"].items():
+                for metrics in summaries:
+                    self.assertLessEqual(metrics["completed"],
+                                         metrics["initial_backlog"] + metrics["arrivals"] + 1e-8)
+                    self.assertAlmostEqual(metrics["conservation_residual"], 0.0, places=7)

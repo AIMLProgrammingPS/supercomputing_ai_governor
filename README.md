@@ -59,3 +59,26 @@ Planned milestones:
 - beta.1: calibrated experiments, analysis and reproducibility package.
 
 No prior manuscript performance claim is carried forward as a measured result.
+
+## Alpha.2 closed-loop queue benchmark
+
+Run the default seeded queue experiment:
+
+```bash
+python -m src.run_pipeline --closed-loop
+```
+
+It writes `logs/alpha2/closed_loop_trace.csv` and
+`logs/alpha2/closed_loop_summary.json`. Three policies receive identical
+arrival sequences for every seed: unmanaged full-fidelity service, a static
+50% nominal capacity cap, and the adaptive robust LP controller. Each policy
+maintains an independent backlog; arrivals and backlog/service conservation
+are recorded.
+
+All arrivals, capacities, per-job resource costs/deviations, fidelity scores,
+and CPU signal are synthetic scenario assumptions. Results describe this
+queueing model only. They are not endpoint CPU measurements, wall-clock task
+latencies, empirical savings, or evidence of model stability. The reported
+delay is a queue-work divided by that epoch's service rate proxy. Alpha.3
+must replace the fixed CPU signal and calibrate service/resource coefficients
+before making hardware claims.
