@@ -299,3 +299,30 @@ class TestClosedLoopAlpha2(unittest.TestCase):
                     self.assertLessEqual(metrics["completed"],
                                          metrics["initial_backlog"] + metrics["arrivals"] + 1e-8)
                     self.assertAlmostEqual(metrics["conservation_residual"], 0.0, places=7)
+
+
+class TestPairedConfidenceIntervals(unittest.TestCase):
+    def test_known_mean_interval_and_pairing(self):
+        from src.engine.closed_loop import _mean_ci, _paired_differences
+        ci = _mean_ci([1, 2, 3, 4, 5])
+        self.assertEqual(ci["n"], 5)
+        self.assertAlmostEqual(ci["mean"], 3)
+        self.assertLess(ci["low"], ci["mean"])
+        self.assertGreater(ci["high"], ci["mean"])
+        a = [{"throughput": 4.0}, {"throughput": 8.0}, {"throughput": 10.0}]
+        b = [{"throughput": 1.0}, {"throughput": 5.0}, {"throughput": 7.0}]
+        paired = _paired_differences(a, b)["throughput"]
+        self.assertEqual(paired["mean"], 3.0)
+        self.assertAlmostEqual(paired["low"], 3.0)
+        self.assertAlmostEqual(paired["high"], 3.0)
+
+    def test_single_seed_interval_is_explicitly_unavailable(self):
+        from src.engine.closed_loop import _mean_ci
+        self.assertEqual(_mean_ci([2.0]), {
+            "n": 1, "mean": 2.0, "low": None, "high": None
+        })
+
+    def test_mismatched_pairs_rejected(self):
+        from src.engine.closed_loop import _paired_differences
+        with self.assertRaises(ValueError):
+            _paired_differences([{"x":1.}], [])

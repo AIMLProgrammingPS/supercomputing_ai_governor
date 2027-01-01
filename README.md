@@ -1,19 +1,20 @@
-# Supercomputing AI Governor — v2.0.0-alpha.1
+# Supercomputing AI Governor — v2.0.0-alpha.2.1
 
 Research software for adaptive resource allocation on client endpoints.
 Target journal: The Journal of Supercomputing (Springer Nature).
 
-**Development milestone, not publication evidence.** Alpha.1 replaces the
-optimization and controller core. It does not yet execute a closed-loop
-experiment or measure native resource savings, fidelity error, or overhead.
+**Development milestone, not publication evidence.** Alpha.1 replaced the
+optimization and controller core; alpha.2 added a synthetic closed-loop queue
+experiment. No native resource savings, endpoint latency, fidelity accuracy, or
+OS overhead has been measured.
 
 ## Install and validate
 
 From the repository root, using Python 3.10 or newer:
 
 ```bash
-python3 -m venv .venv-alpha1
-source .venv-alpha1/bin/activate
+python3 -m venv .venv-alpha2
+source .venv-alpha2/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python -m src.run_pipeline --example --gamma 0.25

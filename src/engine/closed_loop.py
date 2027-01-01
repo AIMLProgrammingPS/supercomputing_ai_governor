@@ -12,6 +12,9 @@ import json
 import math
 from pathlib import Path
 import random
+import statistics
+
+from scipy.stats import t as student_t
 from typing import Callable
 
 from src.engine.resource_governor import ResourceGovernor
@@ -157,8 +160,19 @@ def run_closed_loop(config: BenchmarkConfig = BenchmarkConfig(), output_dir="log
             writer.writerow((r["seed"],r["policy"],r["epoch"],*r["arrivals"],
                 *r["queue_before"],*r["served"],*r["queue_after"],r["cpu_use"],r["transfer_use"]))
     aggregate = {p: _aggregate(per_seed[p]) for p in policies}
+    confidence = {p: _confidence_by_metric(per_seed[p]) for p in policies}
+    paired = {
+        f"{candidate}_minus_{baseline}": _paired_differences(
+            per_seed[candidate], per_seed[baseline]
+        )
+        for candidate, baseline in (("static_50", "unmanaged"),
+                                    ("adaptive_lp", "unmanaged"),
+                                    ("adaptive_lp", "static_50"))
+    }
     summary = {"model":"synthetic discrete-time queueing simulation",
         "empirical_hardware_measurements":False,"config":asdict(config),"policies":aggregate,
+        "confidence_intervals_95_t_by_seed": confidence,
+        "paired_differences_95_t_by_seed": paired,
         "per_seed":per_seed,"files":{"trace":str(trace_file)}}
     summary_file.write_text(json.dumps(summary,indent=2))
     return summary
@@ -182,3 +196,39 @@ def _aggregate(samples):
         else:
             out[k] = sum(vals)/len(vals)
     return out
+
+
+def _mean_ci(values):
+    """Two-sided 95% Student-t interval across independent seeds."""
+    values = [float(v) for v in values]
+    n = len(values)
+    mean = statistics.fmean(values)
+    if n < 2:
+        return {"n": n, "mean": mean, "low": None, "high": None}
+    sem = statistics.stdev(values) / math.sqrt(n)
+    margin = float(student_t.ppf(0.975, n-1)) * sem
+    return {"n": n, "mean": mean, "low": mean-margin, "high": mean+margin}
+
+
+def _confidence_by_metric(seed_metrics):
+    result = {}
+    for metric in seed_metrics[0]:
+        values = [row[metric] for row in seed_metrics]
+        if isinstance(values[0], bool):
+            continue
+        result[metric] = _mean_ci(values)
+    return result
+
+
+def _paired_differences(candidate, baseline):
+    """Paired per-seed candidate-minus-baseline intervals, preserving seed match."""
+    if len(candidate) != len(baseline):
+        raise ValueError("Paired policy summaries must have equal seed counts")
+    result = {}
+    for metric in candidate[0]:
+        if isinstance(candidate[0][metric], bool) or isinstance(baseline[0][metric], bool):
+            continue
+        result[metric] = _mean_ci([
+            x[metric]-y[metric] for x, y in zip(candidate, baseline)
+        ])
+    return result
