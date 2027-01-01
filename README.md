@@ -1,4 +1,4 @@
-# Supercomputing AI Governor — v2.0.0-alpha.2.1
+# Supercomputing AI Governor — v2.0.0-alpha.2.2
 
 Research software for adaptive resource allocation on client endpoints.
 Target journal: The Journal of Supercomputing (Springer Nature).
