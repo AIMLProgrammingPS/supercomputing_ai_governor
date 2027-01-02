@@ -1,20 +1,23 @@
-# Supercomputing AI Governor — v2.0.0-alpha.2.2
+# Supercomputing AI Governor — v2.0.0-alpha.3.1
 
 Research software for adaptive resource allocation on client endpoints.
 Target journal: The Journal of Supercomputing (Springer Nature).
 
-**Development milestone, not publication evidence.** Alpha.1 replaced the
-optimization and controller core; alpha.2 added a synthetic closed-loop queue
-experiment. No native resource savings, endpoint latency, fidelity accuracy, or
-OS overhead has been measured.
+**Development milestone, not publication evidence.** Alpha.2 added a synthetic
+closed-loop queue experiment; alpha.3 added native Python workload execution
+and measured process CPU time and task latency. The native benchmark reports
+application-level scheduling results only. It does not enforce OS quotas or
+core affinity, measure physical RSS or transfer/I/O, or validate reduced-tier
+accuracy. Exploratory runs show material LP decision overhead; no resource-
+savings or sub-1% overhead claim is established.
 
 ## Install and validate
 
 From the repository root, using Python 3.10 or newer:
 
 ```bash
-python3 -m venv .venv-alpha2
-source .venv-alpha2/bin/activate
+python3 -m venv .venv-alpha3
+source .venv-alpha3/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python -m src.run_pipeline --example --gamma 0.25
@@ -35,7 +38,11 @@ The example is optional; the pipeline without arguments only runs tests.
   check; optional conservative whole-job plan; continuous shadow prices.
 - `src/engine/resource_governor.py`: state conditioning and priority/budget
   updates; returns a service plan with timing, not OS resource enforcement.
-- `src/run_pipeline.py`: validation-only entry point.
+- `src/engine/native_benchmark.py`: native single-process task kernels,
+  measured CPU-cost calibration, application-level policy scheduling and
+  latency/queue telemetry.
+- `src/run_pipeline.py`: validation, synthetic queue experiment and explicit
+  native benchmark entry points.
 - `tests/test_engine.py`: numerical, independent optimization, state,
   configuration and regression tests.
 
@@ -55,8 +62,10 @@ Planned milestones:
 
 - alpha.2: stateful arrival/service benchmark and fair independent baselines,
   fidelity validation, paired multi-seed statistics.
-- alpha.3: native benchmark and process-based actuation on supported systems;
-  true CPU time/queue/latency/overhead measurements.
+- alpha.3: native single-process workload measurement and application-level
+  admission control; no OS-level actuation or multicore scaling claim.
+- alpha.3.1: clarify completed-only latency statistics and unfinished backlog
+  reporting; characterize rather than assume controller overhead.
 - beta.1: calibrated experiments, analysis and reproducibility package.
 
 No prior manuscript performance claim is carried forward as a measured result.
@@ -80,6 +89,30 @@ All arrivals, capacities, per-job resource costs/deviations, fidelity scores,
 and CPU signal are synthetic scenario assumptions. Results describe this
 queueing model only. They are not endpoint CPU measurements, wall-clock task
 latencies, empirical savings, or evidence of model stability. The reported
-delay is a queue-work divided by that epoch's service rate proxy. Alpha.3
-must replace the fixed CPU signal and calibrate service/resource coefficients
-before making hardware claims.
+delay is a queue-work divided by that epoch's service-rate proxy. The native
+alpha.3 experiment is a separate workload-execution benchmark described below.
+
+## Alpha.3 native workload benchmark
+
+Run this mode by itself so unit-test activity does not precede measurement:
+
+```bash
+python -m src.run_pipeline --native-benchmark \
+  --native-seeds 30 --native-epochs 500 --native-warmup 50 \
+  --native-cpu-budget 0.006 --native-output logs/alpha3_native
+```
+
+The run writes an epoch trace, task trace and JSON summary. The budget is a
+caller-selected task-work CPU-seconds-per-epoch limit, not an OS quota. The
+JSON includes paired confidence intervals across seeds, actual process CPU
+time, decision wall time, queue conservation, p95 latency among tasks that
+completed during measurement, and the remaining backlog. Report the p95 with
+the remaining backlog and completion fraction because unfinished jobs are
+excluded from completed-task latency. The declared reduced-fidelity utility is
+not an accuracy measurement; compare reduced outputs with full-fidelity
+references before making accuracy claims.
+
+The sweep output is exploratory. Its LP decision overhead is above the
+project's 1% target, so do not use this version to claim net resource savings
+or sub-1% overhead. See [alpha.3 benchmark methodology and limits](
+docs/alpha3_native_benchmark.md) for measurement definitions.

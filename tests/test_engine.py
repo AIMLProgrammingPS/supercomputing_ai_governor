@@ -326,3 +326,68 @@ class TestPairedConfidenceIntervals(unittest.TestCase):
         from src.engine.closed_loop import _paired_differences
         with self.assertRaises(ValueError):
             _paired_differences([{"x":1.}], [])
+
+
+class TestNativeBenchmarkAlpha3(unittest.TestCase):
+    def test_kernels_are_deterministic(self):
+        from src.engine.native_benchmark import NativeBenchmarkConfig, _kernel
+        config = NativeBenchmarkConfig(
+            epochs=4, warmup_epochs=1, seeds=(3, 4), calibration_repeats=2,
+            monte_carlo_samples=100, pagerank_nodes=6,
+            pagerank_full_iterations=2)
+        self.assertEqual(_kernel("monte_carlo", "full", 42, config),
+                         _kernel("monte_carlo", "full", 42, config))
+        self.assertEqual(_kernel("pagerank", "reduced", 42, config),
+                         _kernel("pagerank", "reduced", 42, config))
+
+    def test_native_run_measures_tasks_and_conserves_queues(self):
+        from src.engine.native_benchmark import NativeBenchmarkConfig, run_native_benchmark
+        with tempfile.TemporaryDirectory() as d:
+            config = NativeBenchmarkConfig(
+                epochs=8, warmup_epochs=2, seeds=(11, 12),
+                arrival_rates=(1.2, 0.8), cpu_budget_seconds_per_epoch=0.001,
+                calibration_repeats=2, monte_carlo_samples=100,
+                pagerank_nodes=6, pagerank_full_iterations=2)
+            result = run_native_benchmark(config, d)
+            self.assertTrue(result["native_workload_execution"])
+            self.assertFalse(result["os_resource_enforcement"])
+            for policy, per_seed in result["per_seed"].items():
+                for metrics in per_seed:
+                    self.assertAlmostEqual(metrics["conservation_residual"], 0, places=7)
+                    self.assertGreater(metrics["process_cpu_seconds"], 0)
+                    self.assertGreater(metrics["wall_seconds"], 0)
+                    self.assertGreaterEqual(
+                        metrics["completion_fraction_of_initial_backlog_plus_arrivals"], 0)
+                    self.assertLessEqual(
+                        metrics["completion_fraction_of_initial_backlog_plus_arrivals"], 1)
+                    self.assertEqual(metrics["pending_jobs_at_window_end"],
+                                     metrics["final_backlog"])
+                    self.assertIn("p95_completed_task_latency_ms", metrics)
+                    self.assertNotIn("p95_task_latency_ms", metrics)
+            self.assertNotIn(
+                "zero_stall_continuity",
+                result["paired_differences_95_t_by_seed"]["adaptive_lp_minus_unmanaged"])
+            with (Path(d) / "native_epoch_trace.csv").open(newline="") as stream:
+                import csv
+                trace = list(csv.DictReader(stream))
+            for seed in config.seeds:
+                for epoch in range(config.epochs):
+                    rows = [row for row in trace if int(row["seed"]) == seed
+                            and int(row["epoch"]) == epoch]
+                    self.assertEqual(len({(row["arrival_monte_carlo"],
+                                           row["arrival_pagerank"]) for row in rows}), 1)
+                adaptive_signals = [float(row["cpu_signal_percent"]) for row in trace
+                                    if int(row["seed"]) == seed
+                                    and row["policy"] == "adaptive_lp"]
+                self.assertEqual(adaptive_signals[0], 0.0)
+                self.assertTrue(any(value > 0 for value in adaptive_signals[1:]))
+            self.assertTrue((Path(d) / "native_epoch_trace.csv").exists())
+            self.assertTrue((Path(d) / "native_task_trace.csv").exists())
+            self.assertTrue((Path(d) / "native_summary.json").exists())
+
+    def test_native_config_rejects_single_seed_and_bad_budget(self):
+        from src.engine.native_benchmark import NativeBenchmarkConfig
+        with self.assertRaises(ValueError):
+            NativeBenchmarkConfig(seeds=(1,))
+        with self.assertRaises(ValueError):
+            NativeBenchmarkConfig(cpu_budget_seconds_per_epoch=0)
