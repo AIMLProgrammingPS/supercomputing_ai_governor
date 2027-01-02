@@ -362,6 +362,8 @@ class TestNativeBenchmarkAlpha3(unittest.TestCase):
                         metrics["completion_fraction_of_initial_backlog_plus_arrivals"], 1)
                     self.assertEqual(metrics["pending_jobs_at_window_end"],
                                      metrics["final_backlog"])
+                    self.assertGreaterEqual(metrics["mean_completed_fidelity_utility"], 0)
+                    self.assertLessEqual(metrics["mean_completed_fidelity_utility"], 1)
                     self.assertIn("p95_completed_task_latency_ms", metrics)
                     self.assertNotIn("p95_task_latency_ms", metrics)
             self.assertNotIn(
@@ -391,3 +393,28 @@ class TestNativeBenchmarkAlpha3(unittest.TestCase):
             NativeBenchmarkConfig(seeds=(1,))
         with self.assertRaises(ValueError):
             NativeBenchmarkConfig(cpu_budget_seconds_per_epoch=0)
+        with self.assertRaises(ValueError):
+            NativeBenchmarkConfig(decision_interval_epochs=0)
+
+    def test_solver_timing_and_replan_interval(self):
+        from src.engine.native_benchmark import NativeBenchmarkConfig, run_native_benchmark
+        with tempfile.TemporaryDirectory() as d:
+            config = NativeBenchmarkConfig(
+                epochs=8, warmup_epochs=2, seeds=(21, 22),
+                arrival_rates=(1.2, 0.8), cpu_budget_seconds_per_epoch=0.001,
+                decision_interval_epochs=3, calibration_repeats=2,
+                monte_carlo_samples=100, pagerank_nodes=6,
+                pagerank_full_iterations=2)
+            result = run_native_benchmark(config, d)
+            for policy, runs in result["per_seed"].items():
+                for metrics in runs:
+                    self.assertGreaterEqual(metrics["solver_wall_seconds"], 0)
+                    self.assertGreaterEqual(metrics["solver_share_of_decision_percent"], 0)
+                    self.assertAlmostEqual(metrics["conservation_residual"], 0, places=7)
+            for metrics in result["per_seed"]["unmanaged"]:
+                self.assertEqual(metrics["decision_calls"], 6)
+                self.assertEqual(metrics["plan_reuses"], 0)
+            for policy in ("static_50", "adaptive_lp"):
+                for metrics in result["per_seed"][policy]:
+                    self.assertEqual(metrics["decision_calls"], 2)
+                    self.assertEqual(metrics["plan_reuses"], 4)

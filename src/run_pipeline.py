@@ -61,6 +61,8 @@ def main() -> int:
     parser.add_argument("--native-output", default="logs/alpha3_native")
     parser.add_argument("--native-cpu-budget", type=float, default=0.006,
                         help="task-work CPU seconds allowed per epoch; not an OS quota")
+    parser.add_argument("--native-decision-interval", type=int, default=1,
+                        help="epochs between LP replans for static/adaptive policies")
     args = parser.parse_args()
     if args.native_benchmark:
         if args.native_seeds < 2:
@@ -70,6 +72,7 @@ def main() -> int:
             warmup_epochs=args.native_warmup,
             seeds=tuple(range(100, 100 + args.native_seeds)),
             cpu_budget_seconds_per_epoch=args.native_cpu_budget,
+            decision_interval_epochs=args.native_decision_interval,
         )
         summary = run_native_benchmark(config, args.native_output)
         print(json.dumps(summary["policies"], indent=2, allow_nan=False))

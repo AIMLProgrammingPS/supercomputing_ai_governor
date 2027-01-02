@@ -1,4 +1,4 @@
-# Supercomputing AI Governor — v2.0.0-alpha.3.1
+# Supercomputing AI Governor — v2.0.0-alpha.3.2
 
 Research software for adaptive resource allocation on client endpoints.
 Target journal: The Journal of Supercomputing (Springer Nature).
@@ -9,7 +9,9 @@ and measured process CPU time and task latency. The native benchmark reports
 application-level scheduling results only. It does not enforce OS quotas or
 core affinity, measure physical RSS or transfer/I/O, or validate reduced-tier
 accuracy. Exploratory runs show material LP decision overhead; no resource-
-savings or sub-1% overhead claim is established.
+savings or sub-1% overhead claim is established. Alpha.3.2 separates solver
+wall time from total decision time and adds an explicit decision-cadence
+ablation to measure whether plan reuse reduces controller cost.
 
 ## Install and validate
 
@@ -66,6 +68,8 @@ Planned milestones:
   admission control; no OS-level actuation or multicore scaling claim.
 - alpha.3.1: clarify completed-only latency statistics and unfinished backlog
   reporting; characterize rather than assume controller overhead.
+- alpha.3.2: separate HiGHS solver time from total decision overhead and test
+  periodic plan reuse with queue-conservation and replan-count checks.
 - beta.1: calibrated experiments, analysis and reproducibility package.
 
 No prior manuscript performance claim is carried forward as a measured result.
@@ -99,7 +103,8 @@ Run this mode by itself so unit-test activity does not precede measurement:
 ```bash
 python -m src.run_pipeline --native-benchmark \
   --native-seeds 30 --native-epochs 500 --native-warmup 50 \
-  --native-cpu-budget 0.006 --native-output logs/alpha3_native
+  --native-cpu-budget 0.006 --native-decision-interval 1 \
+  --native-output logs/alpha3_native
 ```
 
 The run writes an epoch trace, task trace and JSON summary. The budget is a
@@ -108,9 +113,15 @@ JSON includes paired confidence intervals across seeds, actual process CPU
 time, decision wall time, queue conservation, p95 latency among tasks that
 completed during measurement, and the remaining backlog. Report the p95 with
 the remaining backlog and completion fraction because unfinished jobs are
-excluded from completed-task latency. The declared reduced-fidelity utility is
-not an accuracy measurement; compare reduced outputs with full-fidelity
-references before making accuracy claims.
+excluded from completed-task latency. Mean fidelity utility counts completed
+tasks only and is bounded by the configured full and reduced utility scores.
+The declared reduced-fidelity utility is not an accuracy measurement; compare
+reduced outputs with full-fidelity references before making accuracy claims.
+
+`--native-decision-interval K` runs the static and adaptive LP every K epochs
+and reuses its last allocation plan between solves. Solver time is reported
+separately from total decision time. Compare multiple K values on the same
+seed set; report queue/backlog outcomes with any overhead reduction.
 
 The sweep output is exploratory. Its LP decision overhead is above the
 project's 1% target, so do not use this version to claim net resource savings

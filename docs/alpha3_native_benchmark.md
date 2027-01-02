@@ -28,6 +28,24 @@ Process CPU time is summed across threads in the process and can exceed wall
 time if a native numerical component runs multiple threads; the task kernels
 themselves are called serially.
 
+The epoch trace separately records HiGHS solver wall time from
+`AllocationResult.solver_latency_ms` and total policy-decision wall time. The
+first measures the `linprog` call; the second also includes controller and
+Python scheduling work. For the unmanaged baseline, solver time is zero and
+the measured decision interval is the lightweight construction of its plan.
+
+`--native-decision-interval K` is a decision-cadence ablation. Static and
+adaptive policies solve at epoch 0 and then every K epochs; between solves,
+they reuse the previous per-workload/per-fidelity job-count plan, capped by
+the queue actually available. This can leave capacity unused when a cached
+plan targets a workload whose queue has since emptied. The adaptive EMA and
+hysteresis state advance only when the LP is solved. Report K with every
+result; this option tests amortization and does not imply an OS-level limit.
+
+The reported fidelity utility is averaged over tasks that actually completed,
+not the allocation plan. It is therefore bounded by the configured full and
+reduced utility scores; planned but unserved jobs do not contribute.
+
 Latency summaries are conditional on completion during the measurement window.
 Jobs still queued at the end are not included in the p95; `final_backlog` and
 `completion_fraction_of_initial_backlog_plus_arrivals` must be reported beside

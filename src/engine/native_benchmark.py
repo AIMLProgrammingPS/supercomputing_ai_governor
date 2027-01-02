@@ -36,6 +36,7 @@ class NativeBenchmarkConfig:
     cpu_budget_seconds_per_epoch: float = 0.006
     static_cap: float = 0.5
     gamma: float = 0.25
+    decision_interval_epochs: int = 1
     calibration_repeats: int = 5
     monte_carlo_samples: int = 4_000
     pagerank_nodes: int = 24
@@ -46,7 +47,7 @@ class NativeBenchmarkConfig:
     def __post_init__(self):
         integer_fields = (self.epochs, self.warmup_epochs, self.calibration_repeats,
                           self.monte_carlo_samples, self.pagerank_nodes,
-                          self.pagerank_full_iterations)
+                          self.pagerank_full_iterations, self.decision_interval_epochs)
         if any(isinstance(value, bool) or not isinstance(value, int)
                for value in integer_fields):
             raise ValueError("Epoch, calibration, and workload-size fields must be integers")
@@ -67,6 +68,8 @@ class NativeBenchmarkConfig:
             raise ValueError("gamma must be finite and in [0, 4]")
         if self.calibration_repeats < 2:
             raise ValueError("calibration_repeats must be at least two")
+        if self.decision_interval_epochs < 1:
+            raise ValueError("decision_interval_epochs must be at least one")
         if self.monte_carlo_samples < 10 or self.pagerank_nodes < 2:
             raise ValueError("Workload sizes are too small")
         if self.pagerank_full_iterations < 2:
@@ -178,6 +181,7 @@ def _metrics(rows: list[dict], latencies_ms: list[float]) -> dict:
     wall = sum(row["wall_seconds"] for row in rows)
     cpu = sum(row["cpu_seconds"] for row in rows)
     decision = sum(row["decision_seconds"] for row in rows)
+    solver = sum(row["solver_seconds"] for row in rows)
     stalls = sum(1 for row in rows
                  if sum(row["queue_before"]) + sum(row["arrivals"]) > 0
                  and sum(row["completed"]) == 0)
@@ -194,6 +198,8 @@ def _metrics(rows: list[dict], latencies_ms: list[float]) -> dict:
         "process_cpu_utilization_percent": 100 * cpu / wall if wall else 0.0,
         "decision_wall_seconds": decision,
         "decision_overhead_percent_of_wall": 100 * decision / wall if wall else 0.0,
+        "solver_wall_seconds": solver,
+        "solver_share_of_decision_percent": 100 * solver / decision if decision else 0.0,
         "mean_completed_task_latency_ms": (
             statistics.fmean(latencies_ms) if latencies_ms else None),
         "p95_completed_task_latency_ms": _percentile95(latencies_ms),
@@ -220,6 +226,7 @@ def _run_seed_policy(seed: int, policy: str, config: NativeBenchmarkConfig,
     steady_rows = []
     steady_latencies = []
     task_events = []
+    cached_plan = None
     arrivals_by_epoch = []
     fidelity_utility = {"full": 1.0, "reduced": config.reduced_utility}
     for epoch in range(config.epochs):
@@ -239,26 +246,37 @@ def _run_seed_policy(seed: int, policy: str, config: NativeBenchmarkConfig,
         current_model = tuple(Workload(w.name, float(len(queues[w.name])), w.priority,
                                        w.fidelities) for w in model)
         cpu_signal = last_cpu_signal
-        decision_start = time.perf_counter_ns()
-        if policy == "unmanaged":
-            plan = {(w.name, f.name): (w.backlog if f.name == "full" else 0.0)
-                    for w in current_model for f in w.fidelities}
-        elif policy == "static_50":
-            allocation = solve_allocation(
-                current_model,
-                {"cpu": config.cpu_budget_seconds_per_epoch * config.static_cap},
-                0.0, whole_jobs=True)
-            plan = allocation.planned
-        elif policy == "adaptive_lp":
-            decision = governor.decide(
-                cpu_signal, current_model,
-                {"cpu": config.cpu_budget_seconds_per_epoch}, whole_jobs=True)
-            plan = decision.allocation.planned
-        else:
+        if policy not in ("unmanaged", "static_50", "adaptive_lp"):
             raise ValueError(f"Unknown policy {policy}")
-        decision_ns = time.perf_counter_ns() - decision_start
+        replan = (policy == "unmanaged" or cached_plan is None
+                  or epoch % config.decision_interval_epochs == 0)
+        decision_ns = 0
+        solver_ms = 0.0
+        if replan:
+            decision_start = time.perf_counter_ns()
+            if policy == "unmanaged":
+                plan = {(w.name, f.name): (w.backlog if f.name == "full" else 0.0)
+                        for w in current_model for f in w.fidelities}
+            elif policy == "static_50":
+                allocation = solve_allocation(
+                    current_model,
+                    {"cpu": config.cpu_budget_seconds_per_epoch * config.static_cap},
+                    0.0, whole_jobs=True)
+                plan = allocation.planned
+                solver_ms = allocation.solver_latency_ms
+            else:
+                decision = governor.decide(
+                    cpu_signal, current_model,
+                    {"cpu": config.cpu_budget_seconds_per_epoch}, whole_jobs=True)
+                plan = decision.allocation.planned
+                solver_ms = decision.allocation.solver_latency_ms
+            decision_ns = time.perf_counter_ns() - decision_start
+            cached_plan = dict(plan)
+        else:
+            plan = cached_plan
 
         completed = [0, 0]
+        completed_fidelity_utility = 0.0
         epoch_latencies = []
         for workload_index, name in enumerate(("monte_carlo", "pagerank")):
             for fidelity in ("full", "reduced"):
@@ -273,6 +291,7 @@ def _run_seed_policy(seed: int, policy: str, config: NativeBenchmarkConfig,
                     done_ns = time.perf_counter_ns()
                     latency_ms = (done_ns - job["arrival_ns"]) / 1e6
                     completed[workload_index] += 1
+                    completed_fidelity_utility += fidelity_utility[fidelity]
                     epoch_latencies.append(latency_ms)
                     task_events.append((seed, policy, epoch, name, fidelity,
                                         job_cpu_seconds, latency_ms))
@@ -288,10 +307,9 @@ def _run_seed_policy(seed: int, policy: str, config: NativeBenchmarkConfig,
             "wall_seconds": epoch_wall_seconds,
             "cpu_signal_percent": cpu_signal,
             "decision_seconds": decision_ns / 1e9,
-            "fidelity_utility": sum(
-                int(plan.get((name, fidelity), 0)) * fidelity_utility[fidelity]
-                for name in ("monte_carlo", "pagerank")
-                for fidelity in ("full", "reduced")),
+            "solver_seconds": solver_ms / 1e3,
+            "replanned": replan,
+            "completed_fidelity_utility": completed_fidelity_utility,
         }
         epoch_rows.append(row)
         if epoch >= config.warmup_epochs:
@@ -301,10 +319,11 @@ def _run_seed_policy(seed: int, policy: str, config: NativeBenchmarkConfig,
             last_cpu_signal = min(100.0, 100.0 * epoch_cpu_seconds / epoch_wall_seconds)
 
     metrics = _metrics(steady_rows, steady_latencies)
-    metrics["mean_declared_fidelity_utility"] = (
-        sum(row["fidelity_utility"] for row in steady_rows)
+    metrics["mean_completed_fidelity_utility"] = (
+        sum(row["completed_fidelity_utility"] for row in steady_rows)
         / max(metrics["completed"], 1))
-    metrics["decision_calls"] = config.epochs - config.warmup_epochs
+    metrics["decision_calls"] = sum(row["replanned"] for row in steady_rows)
+    metrics["plan_reuses"] = sum(not row["replanned"] for row in steady_rows)
     return metrics, epoch_rows, tuple(arrivals_by_epoch), task_events
 
 
@@ -330,7 +349,8 @@ def run_native_benchmark(config: NativeBenchmarkConfig = NativeBenchmarkConfig()
                                "completed_pagerank", "queue_after_monte_carlo",
                                "queue_after_pagerank", "process_cpu_seconds",
                                "wall_seconds", "cpu_signal_percent",
-                               "decision_wall_seconds"))
+                               "decision_wall_seconds", "solver_wall_seconds",
+                               "replanned", "completed_fidelity_utility"))
         task_writer.writerow(("seed", "policy", "epoch", "workload", "fidelity",
                               "task_process_cpu_seconds", "task_wall_latency_ms"))
         for seed_index, seed in enumerate(config.seeds):
@@ -357,7 +377,10 @@ def run_native_benchmark(config: NativeBenchmarkConfig = NativeBenchmarkConfig()
                                            f"{row['cpu_seconds']:.9f}",
                                            f"{row['wall_seconds']:.9f}",
                                            f"{row['cpu_signal_percent']:.6f}",
-                                           f"{row['decision_seconds']:.9f}"))
+                                           f"{row['decision_seconds']:.9f}",
+                                           f"{row['solver_seconds']:.9f}",
+                                           int(row["replanned"]),
+                                           f"{row['completed_fidelity_utility']:.6f}"))
             common_arrivals[str(seed)] = [list(values) for values in expected_arrivals]
 
     aggregate = {}
@@ -397,6 +420,12 @@ def run_native_benchmark(config: NativeBenchmarkConfig = NativeBenchmarkConfig()
         "not_measured": ["physical RSS", "Python allocation", "I/O transfer", "OS CPU quota", "multicore scaling"],
         "arrival_process": "seeded Poisson scenario input; shared across policies per seed",
         "resource_costs": "calibrated process CPU time from executed pilot kernels",
+        "solver_timing_definition": (
+            "HiGHS wall time reported by AllocationResult; decision wall time includes "
+            "controller and Python scheduling work"),
+        "replan_policy": (
+            "static_50 and adaptive_lp replan every decision_interval_epochs; cached "
+            "job-count allocations are reused between replans; unmanaged plans each epoch"),
         "latency_censoring_note": (
             "completed-task latency summaries exclude jobs still pending at window end; "
             "final_backlog and completion_fraction report the excluded work"),
