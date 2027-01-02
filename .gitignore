@@ -10,3 +10,7 @@ data/*.npy
 .vscode/
 .DS_Store
 .venv-alpha1/
+.venv-*/
+.pytest_cache/
+logs/replay_*/
+logs/campaign_*/

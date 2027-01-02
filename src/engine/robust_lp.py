@@ -138,7 +138,8 @@ def _prepare(workloads: Sequence[Workload], capacities: Mapping[str, float],
 
 
 def solve_allocation(workloads: Sequence[Workload], capacities: Mapping[str, float],
-                     gamma: float = 0.0, *, whole_jobs: bool = False) -> AllocationResult:
+                     gamma: float = 0.0, *, whole_jobs: bool = False,
+                     repair: bool = False) -> AllocationResult:
     """Solve a continuous LP and optionally conservatively floor every allocation.
 
     Flooring preserves feasibility for nonnegative resource demands, but is not
@@ -149,8 +150,14 @@ def solve_allocation(workloads: Sequence[Workload], capacities: Mapping[str, flo
     (resources, budgets, keys, weights, a, d, groups, demands, best,
      gamma) = _prepare(workloads, capacities, gamma)
     n, m = len(keys), len(resources)
+    if repair and not whole_jobs:
+        raise ValueError("Integer repair requires whole_jobs=True")
     if whole_jobs and any(not float(v).is_integer() for v in demands):
         raise ValueError("Whole-job mode requires integer backlogs")
+
+    # Normalize resource units for HiGHS; CPU seconds can be tiny compared
+    # to job counts. Convert dual values back to the original units below.
+    row_scale = np.maximum(np.maximum(budgets, np.max(a + d, axis=1)), 1e-12)
 
     def usage(x):
         return np.array([robust_usage(a[r], d[r], x, gamma) for r in range(m)])
@@ -160,7 +167,7 @@ def solve_allocation(workloads: Sequence[Workload], capacities: Mapping[str, flo
         return (np.all(np.isfinite(x)) and np.all(x >= 0)
                 and all(float(sum(x[j] for j in g)) <= bound + 1e-7 * max(1, bound)
                         for g, bound in zip(groups, demands))
-                and np.all(usage(x) <= budgets + 1e-7 * np.maximum(1, budgets)))
+                and np.all(usage(x) <= budgets + 1e-7 * row_scale))
 
     full = np.zeros(n)
     for j, bound in zip(best, demands):
@@ -179,19 +186,19 @@ def solve_allocation(workloads: Sequence[Workload], capacities: Mapping[str, flo
         rows, rhs = [], []
         for r in range(m):
             row = np.zeros(size)
-            row[:n] = a[r]
+            row[:n] = a[r] / row_scale[r]
             if gamma > 0:
                 offset = n + r * (n + 1)
                 row[offset] = gamma
                 row[offset + 1:offset + 1 + n] = 1.0
             rows.append(row)
-            rhs.append(budgets[r])
+            rhs.append(budgets[r] / row_scale[r])
         if gamma > 0:
             for r in range(m):
                 offset = n + r * (n + 1)
                 for j in range(n):
                     row = np.zeros(size)
-                    row[j] = d[r, j]
+                    row[j] = d[r, j] / row_scale[r]
                     row[offset] = -1.0
                     row[offset + 1 + j] = -1.0
                     rows.append(row)
@@ -216,10 +223,24 @@ def solve_allocation(workloads: Sequence[Workload], capacities: Mapping[str, flo
         if not feasible(x):
             raise AllocationError("Solver result failed independent robust feasibility check")
         # SciPy minimizes -utility; reverse the RHS derivative sign.
-        prices = dict(zip(resources, map(float, -result.ineqlin.marginals[:m])))
+        prices = dict(zip(resources, map(float, -result.ineqlin.marginals[:m] / row_scale)))
         solver = "highs-ds"
 
     planned = np.floor(x) if whole_jobs else x.copy()
+    if repair:
+        # Fill residual capacity with positive utility jobs if feasible. The
+        # LP optimum remains an upper bound; repair is a heuristic, not MILP.
+        # Every accepted increment is independently checked against all rows.
+        order = sorted(range(n), key=lambda j: (-weights[j], j))
+        for _ in range(n):
+            for j in order:
+                candidate = planned.copy()
+                candidate[j] += 1
+                if feasible(candidate):
+                    planned = candidate
+                    break
+            else:
+                break
     if not feasible(planned):
         raise AllocationError("Planned allocation failed independent robust feasibility check")
     return AllocationResult(

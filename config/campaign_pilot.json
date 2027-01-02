@@ -1,0 +1,12 @@
+{
+  "duration": 1.0,
+  "warmup": 0.2,
+  "interval": 0.05,
+  "rates": [40.0, 30.0],
+  "cpu_budgets": [0.001, 0.006],
+  "gammas": [0.0, 0.5],
+  "seeds": [100, 101, 102],
+  "calibration_repeats": 20,
+  "quality_seeds": [1000, 1001, 1002, 1003, 1004],
+  "holdout_repeats": 20
+}

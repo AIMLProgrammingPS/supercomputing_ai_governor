@@ -1,4 +1,4 @@
-# Supercomputing AI Governor — v2.0.0-alpha.3.2
+# Supercomputing AI Governor — v2.0.0-alpha.5
 
 Research software for adaptive resource allocation on client endpoints.
 Target journal: The Journal of Supercomputing (Springer Nature).
@@ -13,9 +13,25 @@ savings or sub-1% overhead claim is established. Alpha.3.2 separates solver
 wall time from total decision time and adds an explicit decision-cadence
 ablation to measure whether plan reuse reduces controller cost.
 
+## Scheduled-arrival research pilot
+
+The alpha.4 pilot runs the same scheduled task arrivals through three policies:
+unmanaged execution, a fixed 50% budget, and the adaptive governor. It records
+completed tasks, backlog, latency, and decision time so we can compare how
+each policy handles the same workload.
+
+The pilot runs in one Python process and uses an application-level task budget.
+The default run is a short check; longer experiments are needed before drawing
+conclusions. For the setup, output files, and limitations, see the
+[scheduled arrival methodology](docs/replay_benchmark.md).
+
 ## Install and validate
 
 From the repository root, using Python 3.10 or newer:
+
+GitHub Actions runs the test suite on macOS and Linux. For the development
+workflow and how to record the environment for an experiment, see
+[development and experiment workflow](docs/development_workflow.md).
 
 ```bash
 python3 -m venv .venv-alpha3
@@ -29,6 +45,30 @@ The example prints a synthetic allocation with an independently checked
 resource-capacity vector, controller pressures and separate solver/controller
 timings. Its coefficients and budgets are illustrative, not calibrated.
 The example is optional; the pipeline without arguments only runs tests.
+
+## Alpha.5 research campaign
+
+The next stage of the project examines how robust task admission affects
+completion, queueing, and computational quality under different arrival rates
+and CPU-work budgets. Five policies receive the same scheduled task arrivals,
+including a direct greedy baseline and a nominal version of the adaptive
+controller. All scenarios share one measured cost model.
+
+```bash
+python -m src.engine.research_campaign --plan config/campaign_pilot.json --output logs/campaign_01
+python -m src.engine.campaign_report --campaign logs/campaign_01 --output logs/campaign_01_report
+```
+
+The campaign saves the underlying task and decision records, and the reporting
+command checks the artifacts before generating comparison tables. The
+[research methodology](docs/research_campaign.md) covers the robust LP,
+calibration, quality measurements and interpretation of the results.
+See the [development workflow](docs/development_workflow.md) for environment
+setup and the [submission checklist](docs/submission_readiness.md) for
+remaining research and manuscript work.
+
+The code is a research prototype for scheduling tasks within one process.
+Measured improvements, if any, must come from the final experiments.
 
 ## Version and architecture
 
@@ -70,6 +110,8 @@ Planned milestones:
   reporting; characterize rather than assume controller overhead.
 - alpha.3.2: separate HiGHS solver time from total decision overhead and test
   periodic plan reuse with queue-conservation and replan-count checks.
+- alpha.4: replay scheduled task arrivals and compare the governor with a
+  direct fixed-budget heuristic.
 - beta.1: calibrated experiments, analysis and reproducibility package.
 
 No prior manuscript performance claim is carried forward as a measured result.

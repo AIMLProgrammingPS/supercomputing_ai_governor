@@ -40,7 +40,8 @@ class ResourceGovernor:
         self.agent.reset_filter()
 
     def decide(self, cpu_percent: float, workloads: Sequence[Workload],
-               capacities: Mapping[str, float], *, whole_jobs: bool = False) -> ControllerDecision:
+               capacities: Mapping[str, float], *, whole_jobs: bool = False,
+               repair: bool = False) -> ControllerDecision:
         start = time.perf_counter_ns()
         if "cpu" not in capacities:
             raise ValueError("The controller requires a resource budget named 'cpu'")
@@ -68,7 +69,7 @@ class ResourceGovernor:
                 ))
                 for w, q in zip(workloads, inputs)
             ]
-            allocation = solve_allocation(weighted, effective, self.gamma, whole_jobs=whole_jobs)
+            allocation = solve_allocation(weighted, effective, self.gamma, whole_jobs=whole_jobs, repair=repair)
         except Exception:
             self.agent.smoothed_cpu, self.agent.smoothed_queue, self.agent.mitigation = saved_state
             raise

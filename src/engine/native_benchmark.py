@@ -98,8 +98,8 @@ def _monte_carlo(seed: int, samples: int) -> float:
     return 4.0 * hits / samples
 
 
-def _pagerank(seed: int, nodes: int, iterations: int) -> float:
-    """Run a deterministic small PageRank kernel and return a checksum."""
+def _pagerank_vector(seed: int, nodes: int, iterations: int) -> list[float]:
+    """Compute the rank vector on a reproducible graph."""
     rng = random.Random(seed)
     edges = []
     for source in range(nodes):
@@ -119,7 +119,11 @@ def _pagerank(seed: int, nodes: int, iterations: int) -> float:
                 for target in out:
                     updated[target] += share
         ranks = updated
-    return math.fsum((i + 1) * value for i, value in enumerate(ranks))
+    return ranks
+
+
+def _pagerank(seed: int, nodes: int, iterations: int) -> float:
+    return math.fsum((i+1)*v for i,v in enumerate(_pagerank_vector(seed,nodes,iterations)))
 
 
 def _kernel(name: str, fidelity: str, seed: int,
@@ -143,7 +147,7 @@ def _calibrate(config: NativeBenchmarkConfig) -> tuple[dict, tuple[Workload, ...
         for fidelity_index, fidelity in enumerate(("full", "reduced")):
             values = []
             for rep in range(config.calibration_repeats):
-                seed = 9_100_000 + 10_000 * workload_index + 100 * fidelity_index + rep
+                seed = 9_100_000 + 1_000_000 * workload_index + 100_000 * fidelity_index + rep
                 before = time.process_time_ns()
                 _kernel(name, fidelity, seed, config)
                 values.append((time.process_time_ns() - before) / 1e9)
@@ -165,6 +169,7 @@ def _calibrate(config: NativeBenchmarkConfig) -> tuple[dict, tuple[Workload, ...
                 "cpu_seconds_per_job_median": cost,
                 "cpu_seconds_per_job_sample_sd": deviation,
                 "samples": len(values),
+                "raw_cpu_seconds": values,
             }
         model.append(Workload(name, 0, 1.0, tuple(fidelities)))
     return summary, tuple(model)
