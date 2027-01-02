@@ -1,4 +1,4 @@
-"""Alpha.1 validation entry point. No benchmark results are generated."""
+"""Controller validation and explicitly selected benchmark entry points."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ import unittest
 from src.engine.resource_governor import ResourceGovernor
 from src.engine.robust_lp import Fidelity, Workload
 from src.engine.closed_loop import run_closed_loop
+from src.engine.native_benchmark import NativeBenchmarkConfig, run_native_benchmark
 from src.governor.agent import ControllerConfig
 
 
@@ -51,7 +52,29 @@ def main() -> int:
     parser.add_argument("--gamma", type=float, default=0.25)
     parser.add_argument("--closed-loop", action="store_true",
                         help="run the synthetic alpha.2 queue experiment")
+    parser.add_argument("--native-benchmark", action="store_true",
+                        help="execute native Python workloads and measure CPU time/latency")
+    parser.add_argument("--native-seeds", type=int, default=10,
+                        help="independent seeds for the native benchmark (minimum 2)")
+    parser.add_argument("--native-epochs", type=int, default=120)
+    parser.add_argument("--native-warmup", type=int, default=20)
+    parser.add_argument("--native-output", default="logs/alpha3_native")
+    parser.add_argument("--native-cpu-budget", type=float, default=0.006,
+                        help="task-work CPU seconds allowed per epoch; not an OS quota")
     args = parser.parse_args()
+    if args.native_benchmark:
+        if args.native_seeds < 2:
+            parser.error("--native-seeds must be at least 2")
+        config = NativeBenchmarkConfig(
+            epochs=args.native_epochs,
+            warmup_epochs=args.native_warmup,
+            seeds=tuple(range(100, 100 + args.native_seeds)),
+            cpu_budget_seconds_per_epoch=args.native_cpu_budget,
+        )
+        summary = run_native_benchmark(config, args.native_output)
+        print(json.dumps(summary["policies"], indent=2, allow_nan=False))
+        print("Native Python tasks executed; no OS quota or core pinning was applied.")
+        return 0
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if not result.wasSuccessful():
@@ -62,7 +85,7 @@ def main() -> int:
         print("Synthetic simulation only; no hardware measurements.")
     if args.example:
         print(json.dumps(controller_example(args.gamma), indent=2, allow_nan=False))
-    print("Alpha.1 controller validation passed. No empirical benchmark was executed.")
+    print("Controller validation passed. No native benchmark was executed.")
     return 0
 
 
